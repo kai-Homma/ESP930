@@ -1,38 +1,38 @@
 /****************************************************************************/
 /*																			*/
-/*							＜体組成計・FR-200L＞							*/
+/*							????g???v?EFR-200L??							*/
 /*																			*/
-/*		ファイル名		：	imp.c											*/
+/*		?t?@?C????		?F	imp.c											*/
 /*																			*/
-/*		モジュール名称	：	インピーダンス処理								*/
+/*		???W???[??????	?F	?C???s?[?_???X????								*/
 /*																			*/
-/*		作成年月日		：	2022/ 2/24	小山		BC333L_V10ベース		*/
+/*		???N????		?F	2022/ 2/24	???R		BC333L_V10?x?[?X		*/
 /*																			*/
-/*		変更履歴		：	2022/ 2/24	小山		imp01					*/
-/*								インピ測定変更（シングル⇒デュアル周波数）	*/
-/*							2022/ 4/ 4	小山		ble02					*/
-/*								BLE通信で調整・検査							*/
+/*		??X????		?F	2022/ 2/24	???R		imp01					*/
+/*								?C???s?????X?i?V???O????f???A?????g???j	*/
+/*							2022/ 4/ 4	???R		ble02					*/
+/*								BLE??M??????E????							*/
 /*																			*/
 /*					Copyright 2009-2022 TANITA Corporation					*/
 /*																			*/
 /****************************************************************************/
 
-#include	"at_inc.h"					/* インクルードファイル				*/
+#include	"at_inc.h"					/* ?C???N???[?h?t?@?C??				*/
 
 
 /****************************************************************************/
-/*		ＲＡＭ																*/
+/*		?q?`?l																*/
 /****************************************************************************/
 
 
 /****************************************************************************/
-/*		ＲＯＭ																*/
+/*		?q?n?l																*/
 /****************************************************************************/
-/* 2^32/(10bitadc*int積算*偏移電圧*サンプリング数*移動平均*符号) = テーブル	*/
+/* 2^32/(10bitadc*int??Z*???d??*?T???v?????O??*???????*????) = ?e?[?u??	*/
 /* 2^32/(1023*64 *   4   *   13   *      20      *   4    * 2  ) =    7		*/
 
 //imp01 chg start
-//const_s CosTbl[IMP_DATA_NUM] = 			/* COSテーブル						*/
+//const_s CosTbl[IMP_DATA_NUM] = 			/* COS?e?[?u??						*/
 //{
 //	 5,
 //	 4,
@@ -56,7 +56,7 @@
 //	 6
 //};
 //
-//const_s SinTbl[IMP_DATA_NUM] =			/* SINテーブル						*/
+//const_s SinTbl[IMP_DATA_NUM] =			/* SIN?e?[?u??						*/
 //{
 //	 5,
 //	 6,
@@ -81,7 +81,7 @@
 //};
 //
 
-// const_s CosTbl[IMP_DATA_NUM] = 			/* COSテーブル						*/
+// const_s CosTbl[IMP_DATA_NUM] = 			/* COS?e?[?u??						*/
 // {
 // 	 7,
 // 	 7,
@@ -105,7 +105,7 @@
 // 	 6
 // };
 
-// const_s SinTbl[IMP_DATA_NUM] =			/* SINテーブル						*/
+// const_s SinTbl[IMP_DATA_NUM] =			/* SIN?e?[?u??						*/
 // {
 // 	 1,
 // 	-2,
@@ -162,15 +162,15 @@ const_s SinTbl[IMP_DATA_NUM] = {
 };
 
 /****************************************************************************/
-/*		プロトタイプ宣言													*/
+/*		?v???g?^?C?v??													*/
 /****************************************************************************/
-void	Dft(struct IMP_T *, ulong *);	/* ＤＦＴ							*/
+void	Dft(struct IMP_T *, ulong *);	/* ?c?e?s							*/
 void	ConvImpBase(struct MEAS_IMP_T *, struct IMP_T *, struct IMP_CALB_T *);
-										/* インピベース補正					*/
+										/* ?C???s?x?[?X??					*/
 void	ConvImpZRX(struct MEAS_IMP_T *, struct MEAS_IMP_T *, ushort, short);
-										/* ＺＲＸ補正						*/
-void	ChkImpStable(void);				/* インピ安定チェック				*/
-float	ConvScalar(long, long);			/* ベクトル⇒スカラー変換			*/
+										/* ?y?q?w??						*/
+void	ChkImpStable(void);				/* ?C???s????`?F?b?N				*/
+float	ConvScalar(long, long);			/* ?x?N?g????X?J???[???			*/
 
 void	s_memcpy(void *, const void *, size_t);
 // void	s_memset(void *, uchar , size_t );
@@ -178,66 +178,66 @@ void	s_memcpy(void *, const void *, size_t);
 
 // /****************************************************************************/
 // /*																			*/
-// /*		関数名			：	InitImpConv										*/
+// /*		?????			?F	InitImpConv										*/
 // /*																			*/
-// /*		関数名称		：	インピ補正係数初期化							*/
+// /*		???????		?F	?C???s???W????????							*/
 // /*																			*/
-// /*		作成年月日		：	2009/ 5/14	小山								*/
+// /*		???N????		?F	2009/ 5/14	???R								*/
 // /*																			*/
-// /*		単体試験履歴	：	2019/12/12	小山								*/
+// /*		?P?????????	?F	2019/12/12	???R								*/
 // /*																			*/
 // /****************************************************************************/
 // void	InitImpConv(void)
 // {
 // 	s_memcpy(SYS.BLK.ucCIMP, SYS_INIT.BLK.ucCIMP, sizeof(SYS.BLK.ucCIMP));
-// 										/* インピ調整時初期化領域初期化		*/
+// 										/* ?C???s??????????????揉????		*/
 // 	SYS.INF.ucIMPCHKSUM = (uchar)(GetChkSum((uchar *)&SYS.INF.IMPCALB,
 // 							(uchar)sizeof(SYS.INF.IMPCALB)) ^ (uchar)0xFF);
-// 										/* チェックサム異常設定				*/
+// 										/* ?`?F?b?N?T???????				*/
 // //imp01 add start
 // 	SYS.INF.ucIMPCHKSUM_5 =
 // 				(uchar)(GetChkSum((uchar *)&SYS.INF.IMPCALB_5,
 // 					(uchar)sizeof(SYS.INF.IMPCALB_5)) ^ (uchar)0xFF);
-// 										/* チェックサム異常設定				*/
+// 										/* ?`?F?b?N?T???????				*/
 // //imp01 add end
 // }
 // 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	ChkImpBase										*/
+/*		?????			?F	ChkImpBase										*/
 /*																			*/
-/*		関数名称		：	インピ基準抵抗範囲チェック						*/
+/*		???????		?F	?C???s????R???`?F?b?N						*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2022/ 7/27	小山								*/
+/*		?P?????????	?F	2022/ 7/27	???R								*/
 /*																			*/
 /****************************************************************************/
 uchar	ChkImpBase(uchar ucBase)
 {
-										/* ucBase	:基準抵抗				*/
+										/* ucBase	:????R				*/
 
 //imp01 chg start
-//	short	sRdt;						/* レジスタンス						*/
+//	short	sRdt;						/* ???W?X?^???X						*/
 //
-//	ConvImp();							/* インピ補正						*/
+//	ConvImp();							/* ?C???s??						*/
 //	sRdt = MEAS.IMPSRC[IMP_FREQ_50KHZ].sRDT;
-//										/* レジスタンス設定					*/
-	ushort	usZdt;						/* インピーダンス					*/
+//										/* ???W?X?^???X???					*/
+	ushort	usZdt;						/* ?C???s?[?_???X					*/
 
 
-	ConvImp();							/* インピ補正						*/
+	ConvImp();							/* ?C???s??						*/
 
-	if(HSRAM.ADC.ucSTS == ADC_IMP)		/* 50kHzの場合						*/
+	if(HSRAM.ADC.ucSTS == ADC_IMP)		/* 50kHz???						*/
 	{
 		usZdt = MEAS.IMPSRC[IMP_FREQ_50KHZ].usZDT;
-										/* インピーダンス設定				*/
+										/* ?C???s?[?_???X???				*/
 	}
-	else								/* 5kHzの場合						*/
+	else								/* 5kHz???						*/
 	{
 		usZdt = MEAS.IMPSRC[IMP_FREQ_5KHZ].usZDT;
-										/* インピーダンス設定				*/
+										/* ?C???s?[?_???X???				*/
 	}
 //imp01 chg end
 
@@ -245,68 +245,96 @@ uchar	ChkImpBase(uchar ucBase)
 	{
 //imp01 chg start
 //		if((sRdt > IMP_ADJ_800_MIN) && (sRdt < IMP_ADJ_800_MAX))
-//		{								/* 基準抵抗800Ω±100Ω未満の場合	*/
+//		{								/* ????R800???}100?????????	*/
 		if((IMP_ADJ_800_MIN <= usZdt) && (usZdt <= IMP_ADJ_800_MAX))
-		{								/* 基準抵抗800Ωの範囲以内場合		*/
+		{								/* ????R800??????????		*/
 //imp01 chg end
-			return(OK);					/* ＯＫ								*/
+			return(OK);					/* ?n?j								*/
 		}
 	}
 	else
 	{
 //imp01 chg start
 //		if((sRdt > IMP_ADJ_200_MIN) && (sRdt < IMP_ADJ_200_MAX))
-//		{								/* 基準抵抗200Ω±100Ω未満の場合	*/
+//		{								/* ????R200???}100?????????	*/
 		if((IMP_ADJ_200_MIN <= usZdt) && (usZdt <= IMP_ADJ_200_MAX))
-		{								/* 基準抵抗200Ωの範囲以内場合		*/
+		{								/* ????R200??????????		*/
 //imp01 chg end
-			return(OK);					/* ＯＫ								*/
+			return(OK);					/* ?n?j								*/
 		}
 	}
 
-	return(NG);							/* 異常範囲の場合はＮＧ				*/
+	return(NG);							/* ?????????m?f				*/
 }
 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	SetImp											*/
+/*		?????			?F	SetImp											*/
 /*																			*/
-/*		関数名称		：	インピ情報設定									*/
+/*		???????		?F	?C???s?????									*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 9	深田								*/
+/*		?P?????????	?F	2010/12/ 9	?[?c								*/
 /*																			*/
 /****************************************************************************/
 void	SetImp(struct IMP_T *pOut, struct IMP_T *pIn)
 {
-										/* pOut	:出力情報					*/
-										/* pIn	:入力情報					*/
+										/* pOut	:?o????					*/
+										/* pIn	:??????					*/
 
 	(pOut + IMP_OBJ_IN)->lRE = (pIn + IMP_OBJ_IN)->lRE;
 	(pOut + IMP_OBJ_IN)->lIM = (pIn + IMP_OBJ_IN)->lIM;
 	(pOut + IMP_OBJ_OUT)->lRE = (pIn + IMP_OBJ_OUT)->lRE;
 	(pOut + IMP_OBJ_OUT)->lIM = (pIn + IMP_OBJ_OUT)->lIM;
-										/* インピ情報設定					*/
+										/* ?C???s?????					*/
 }
 
 
+/* com01 add start															*/
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	MeasImp											*/
+/*		?????			?F	MeasImpInit										*/
 /*																			*/
-/*		関数名称		：	インピ測定										*/
+/*		???????		?F	?C???s????????								*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2021/ 7/19	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2022/ 7/27	小山								*/
+/*		?P?????????	?F	2021/ /											*/
+/*																			*/
+/****************************************************************************/
+void	MeasImpInit(void)
+{
+	s_memset(&ADC.IMP.SUM, (uchar)0, sizeof(struct ADC_IMP_SUM_T));
+	s_memset(&ADC.IMP.STORE, (uchar)0,
+								sizeof(struct ADC_IMP_STORE_T));
+	s_memset(&ADC.IMP.LAST[MEAS.ucOBJ], (uchar)0,
+								sizeof(struct IMP_T));
+	s_memset(&ADC.IMP.THIS[MEAS.ucOBJ], (uchar)0,
+								sizeof(struct IMP_T));
+										/* ADC??????					*/
+
+	MEAS.ucCNT = (uchar)0;				/* ??????????					*/
+	MEAS.ucAVGCNT = (uchar)0;			/* ???ω??????					*/
+	MEAS.ucSTBCNT = (uchar)0;			/* ??????????					*/
+}
+
+/****************************************************************************/
+/*																			*/
+/*		?????			?F	MeasImp											*/
+/*																			*/
+/*		???????		?F	?C???s????										*/
+/*																			*/
+/*		???N????		?F	2009/ 5/14	???R								*/
+/*																			*/
+/*		?P?????????	?F	2022/ 7/27	???R								*/
 /*																			*/
 /****************************************************************************/
 enum EVT_ID	MeasImp(void)
 {
-	struct	IMP_T	Imp;				/* インピデータ						*/
-	struct	IMP_T	*pImp;				/* インピポインタ					*/
+	struct	IMP_T	Imp;				/* ?C???s?f?[?^						*/
+	struct	IMP_T	*pImp;				/* ?C???s?|?C???^					*/
 
 // //imp01 chg start
 // //	if(ADC.IMP.SUM.ucDIZCNT > (uchar)(MAX_IMP_DIZZER - DIZZER_STEP))
@@ -315,65 +343,65 @@ enum EVT_ID	MeasImp(void)
 // 		|| ((HSRAM.ADC.ucSTS == ADC_IMP_5)
 // 		&& (ADC.IMP.SUM.ucDIZCNT > (uchar)(MAX_IMP_DIZZER - DIZZER_STEP_5))))
 // //imp01 chg end
-// 	{									/* 偏移電圧積算完了の場合			*/
+// 	{									/* ???d????Z???????			*/
 	pImp = &ADC.IMP.THIS[MEAS.ucOBJ];
-									/* インピポインタ取得				*/
-	Dft(&Imp, ADC.IMP.SUM.ulDATA);	/* ＤＦＴ							*/
+									/* ?C???s?|?C???^?擾				*/
+	Dft(&Imp, ADC.IMP.SUM.ulDATA);	/* ?c?e?s							*/
 	StoreDataSL(Imp.lRE, &ADC.IMP.STORE.lRE[0],
 						&ADC.IMP.STORE.lRE[ADC_IMP_STORE_MAX - 1]);
-									/* インピ実部蓄積					*/
+									/* ?C???s?????~??					*/
 	pImp->lRE = AvgDataSL(MEAS.ucAVGCNT, ADC_IMP_STORE_MAX,
 						ADC_IMP_ROUND, &ADC.IMP.STORE.lRE[0]);
-									/* インピ実部平均					*/
+									/* ?C???s????????					*/
 	StoreDataSL(Imp.lIM, &ADC.IMP.STORE.lIM[0],
 						&ADC.IMP.STORE.lIM[ADC_IMP_STORE_MAX - 1]);
-									/* インピ虚部蓄積					*/
+									/* ?C???s?????~??					*/
 	pImp->lIM = AvgDataSL(MEAS.ucAVGCNT, ADC_IMP_STORE_MAX,
 						ADC_IMP_ROUND, &ADC.IMP.STORE.lIM[0]);
-									/* インピ虚部平均					*/
-	ChkImpStable();					/* インピ安定チェック				*/
+									/* ?C???s????????					*/
+	ChkImpStable();					/* ?C???s????`?F?b?N				*/
 
 	s_memset(&ADC.IMP.SUM.ulDATA, (uchar)0,
 									sizeof(ADC.IMP.SUM.ulDATA));
-	// 								/* インピ積算情報初期化				*/
+	// 								/* ?C???s??Z??????				*/
 	// ADC.IMP.SUM.ucDIZCNT = DIZZER_CNT_INIT;
-	// 								/* 偏移電圧カウンタ初期化			*/
-	// m_dizzerset();					/* 偏移電圧設定						*/
+	// 								/* ???d???J?E???^??????			*/
+	// m_dizzerset();					/* ???d?????						*/
 
-	return(EVT_IMP);				/* 有効イベント						*/
+	return(EVT_IMP);				/* ?L???C?x???g						*/
 	// }
 
 // //imp01 chg start
-// //	ADC.IMP.SUM.ucDIZCNT += DIZZER_STEP;/* 偏移電圧加算						*/
+// //	ADC.IMP.SUM.ucDIZCNT += DIZZER_STEP;/* ???d?????Z						*/
 // 	ADC.IMP.SUM.ucDIZCNT += (uchar)((HSRAM.ADC.ucSTS == ADC_IMP)
 // 									? DIZZER_STEP_50 : DIZZER_STEP_5);
-// 										/* 偏移電圧加算						*/
+// 										/* ???d?????Z						*/
 // //imp01 chg end
-// 	m_dizzerset();						/* 偏移電圧設定						*/
+// 	m_dizzerset();						/* ???d?????						*/
 
-	// return(EVT_NOP);					/* 未完了の場合は無効イベント		*/
+	// return(EVT_NOP);					/* ???????????????C?x???g		*/
 }
 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	ConvImp											*/
+/*		?????			?F	ConvImp											*/
 /*																			*/
-/*		関数名称		：	インピ補正										*/
+/*		???????		?F	?C???s??										*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2019/12/12	小山								*/
+/*		?P?????????	?F	2019/12/12	???R								*/
 /*																			*/
 /****************************************************************************/
 void	ConvImp(void)
 {
-	struct	MEAS_IMP_T	*pIn;			/* インピ傾き/位相補正前ﾃﾞｰﾀﾎﾟｲﾝﾀ	*/
-	struct	MEAS_IMP_T	*pOut;			/* インピ傾き/位相補正後ﾃﾞｰﾀﾎﾟｲﾝﾀ	*/
+	struct	MEAS_IMP_T	*pIn;			/* ?C???s?X??/??????O???????	*/
+	struct	MEAS_IMP_T	*pOut;			/* ?C???s?X??/??????????????	*/
 //imp01 add start
-	struct	IMP_CALB_T	*pImpCalb;		/* インピベース補正ﾃﾞｰﾀﾎﾟｲﾝﾀ		*/
-	ushort	usCoefA;					/* 補正係数Ａ						*/
-	short	sCoefB;						/* 補正係数Ｂ						*/
+	struct	IMP_CALB_T	*pImpCalb;		/* ?C???s?x?[?X?????????		*/
+	ushort	usCoefA;					/* ???W???`						*/
+	short	sCoefB;						/* ???W???a						*/
 //imp01 add end
 
 	if(HSRAM.ADC.ucSTS == ADC_IMP)		/* 50kHz							*/
@@ -399,23 +427,23 @@ void	ConvImp(void)
 
 //imp01 chg start
 //	ConvImpBase(pIn, ADC.IMP.THIS, &SYS.INF.IMPCALB);
-//										/* インピベース補正					*/
+//										/* ?C???s?x?[?X??					*/
 //	s_memcpy(pOut, pIn, sizeof(struct MEAS_IMP_T));
-//										/* インピ情報初期化					*/
+//										/* ?C???s??????					*/
 //	if((HSRAM.ADC.ucSTS == ADC_IMP) && (SYS.INF.ucIMPCONVSTS == ON))
-//	{									/* 50kHzかつインピ補正ありの場合	*/
+//	{									/* 50kHz????C???s????????	*/
 //		ConvImpZRX(pOut, pIn, SYS.INF.IMPCONV.usCOEFA,
 //												SYS.INF.IMPCONV.sCOEFB);
-//										/* ＺＲＸ補正						*/
+//										/* ?y?q?w??						*/
 //	}
 	ConvImpBase(pIn, ADC.IMP.THIS, pImpCalb);
-										/* インピベース補正					*/
+										/* ?C???s?x?[?X??					*/
 	s_memcpy(pOut, pIn, sizeof(struct MEAS_IMP_T));
-										/* インピ情報初期化					*/
+										/* ?C???s??????					*/
 	if(SYS.INF.ucIMPCONVSTS == ON)
-	{									/* インピ補正ありの場合				*/
+	{									/* ?C???s????????				*/
 		ConvImpZRX(pOut, pIn, usCoefA, sCoefB);
-										/* ＺＲＸ補正						*/
+										/* ?y?q?w??						*/
 	}
 //imp01 chg end
 }
@@ -423,13 +451,13 @@ void	ConvImp(void)
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	AdjImp											*/
+/*		?????			?F	AdjImp											*/
 /*																			*/
-/*		関数名称		：	インピ調整										*/
+/*		???????		?F	?C???s????										*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 9	深田								*/
+/*		?P?????????	?F	2010/12/ 9	?[?c								*/
 /*																			*/
 /*		C  = 6000*In200*In800 / (Out800*In200 - Out200*In800)				*/
 /*		OS = 8000 - 6000*Out800*In200 / (Out800*In200 - Out200*In800)		*/
@@ -437,11 +465,11 @@ void	ConvImp(void)
 /****************************************************************************/
 uchar	AdjImp(struct IMP_CALB_T *pCalb, struct IMP_T *pHi, struct IMP_T *pLo)
 {
-										/* pCalb	:調整係数へのポインタ	*/
-										/* pHi		:高抵抗へのポインタ		*/
-										/* pLo		:低抵抗へのポインタ		*/
+										/* pCalb	:?????W?????|?C???^	*/
+										/* pHi		:????R???|?C???^		*/
+										/* pLo		:???R???|?C???^		*/
 
-	float	fReA;						/* 各種ワーク						*/
+	float	fReA;						/* ?e???[?N						*/
 	float	fReB;
 	float	fImA;
 	float	fImB;
@@ -465,11 +493,11 @@ uchar	AdjImp(struct IMP_CALB_T *pCalb, struct IMP_T *pHi, struct IMP_T *pLo)
 	ImDiv(&fReA, &fImA, fReB, fImB);	/* A = 8000 - (6000*Out800*In200) /	*/
 	fReA = (float)((float)8000 - fReA);	/*	   (Out800*In200-Out200*In800)	*/
 
-	if(FtoS(&pCalb->sOSR, fReA) == NG)	/* OS実部設定						*/
+	if(FtoS(&pCalb->sOSR, fReA) == NG)	/* OS???????						*/
 	{
 		return(NG);
 	}
-	if(FtoS(&pCalb->sOSX, -fImA) == NG)	/* OS虚部設定						*/
+	if(FtoS(&pCalb->sOSX, -fImA) == NG)	/* OS???????						*/
 	{
 		return(NG);
 	}
@@ -482,11 +510,11 @@ uchar	AdjImp(struct IMP_CALB_T *pCalb, struct IMP_T *pHi, struct IMP_T *pLo)
 										/* A = In200 * In800				*/
 	ImDiv(&fReA, &fImA, fReB, fImB);	/* A = (6000*In200*In800) /			*/
 										/*	   (Out800*In200-Out200*In800)	*/
-	if(FtoS(&pCalb->sCR, fReA) == NG)	/* C実部設定						*/
+	if(FtoS(&pCalb->sCR, fReA) == NG)	/* C???????						*/
 	{
 		return(NG);
 	}
-	if(FtoS(&pCalb->sCX, fImA) == NG)	/* C虚部設定						*/
+	if(FtoS(&pCalb->sCX, fImA) == NG)	/* C???????						*/
 	{
 		return(NG);
 	}
@@ -498,94 +526,94 @@ uchar	AdjImp(struct IMP_CALB_T *pCalb, struct IMP_T *pHi, struct IMP_T *pLo)
 //ble02 del start
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	ChkConvImp										*/
+/*		?????			?F	ChkConvImp										*/
 /*																			*/
-/*		関数名称		：	インピ補正有効チェック							*/
+/*		???????		?F	?C???s???L???`?F?b?N							*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 9	深田								*/
+/*		?P?????????	?F	2010/12/ 9	?[?c								*/
 /*																			*/
 /****************************************************************************/
 //uchar	ChkConvImp(uchar ucEnable)
 //{
-//										/* ucEnable	:有効無効フラグ			*/
+//										/* ucEnable	:?L???????t???O			*/
 ////imp01 chg start
 ////	if((ucEnable == ON) && (MTR.MSTS == MSTS_CNT)
 ////			&& (HSRAM.ADC.ucSTS == ADC_IMP))
-////	{									/* 有効andカウントモードand50kHz	*/
+////	{									/* ?L??and?J?E???g???[?hand50kHz	*/
 //	if((ucEnable == ON) && (MTR.MSTS == MSTS_CNT))
-//	{									/* 有効andカウントモード			*/
+//	{									/* ?L??and?J?E???g???[?h			*/
 ////imp01 chg end
 //		if((MTR.SSTS == SSTS_CNT_Z)
 //			|| (MTR.SSTS == SSTS_CNT_R)
 //			|| (MTR.SSTS == SSTS_CNT_X))
-//		{								/* Ｚ、又はＲ、又はＸの場合			*/
-//			return(OK);					/* ＯＫ返却							*/
+//		{								/* ?y?A????q?A????w???			*/
+//			return(OK);					/* ?n?j??p							*/
 //		}
 //	}
-//	return(NG);							/* その他の場合はＮＧ返却			*/
+//	return(NG);							/* ??????????m?f??p			*/
 //}
 //
 //ble02 del end
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	GetImpZ											*/
+/*		?????			?F	GetImpZ											*/
 /*																			*/
-/*		関数名称		：	Ｚ取得											*/
+/*		???????		?F	?y?擾											*/
 /*																			*/
-/*		作成年月日		：	2010/ 9/22	深田								*/
+/*		???N????		?F	2010/ 9/22	?[?c								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 9	深田								*/
+/*		?P?????????	?F	2010/12/ 9	?[?c								*/
 /*																			*/
 /****************************************************************************/
 ulong	GetImpZ(long sR, long sX)
 {
 										/* sR	:R							*/
 										/* sX	:X							*/
-	long	lR;							/* Rワーク							*/
-	long	lX;							/* Xワーク							*/
+	long	lR;							/* R???[?N							*/
+	long	lX;							/* X???[?N							*/
 
-	lR = (long)sR;						/* 型変換							*/
+	lR = (long)sR;						/* ?^???							*/
 	lX = (long)sX;
 	return((ulong)((s_sqrt((ulong)((lR * lR * (long)4)
 									+ (lX * lX * (long)4)))
 										+ (ulong)1) / (ulong)2));
-										/* Ｚ返却(四捨五入)					*/
+										/* ?y??p(?l????)					*/
 }
 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	Dft												*/
+/*		?????			?F	Dft												*/
 /*																			*/
-/*		関数名称		：	ＤＦＴ											*/
+/*		???????		?F	?c?e?s											*/
 /*																			*/
-/*		作成年月日		：	2010/12/ 2	深田								*/
+/*		???N????		?F	2010/12/ 2	?[?c								*/
 /*																			*/
-/*		単体試験履歴	：	2020/ 7/30	野﨑								*/
+/*		?P?????????	?F	2020/ 7/30	????								*/
 /*																			*/
 /****************************************************************************/
 void	Dft(struct IMP_T *pOut, ulong *pIn)
 {
-										/* pIn	:入力データポインタ			*/
-										/* pOut	:出力データポインタ			*/
-	uchar	ucOffset;					/* オフセット						*/
-	uchar	ucCnt;						/* カウンタ							*/
+										/* pIn	:????f?[?^?|?C???^			*/
+										/* pOut	:?o??f?[?^?|?C???^			*/
+	uchar	ucOffset;					/* ?I?t?Z?b?g						*/
+	uchar	ucCnt;						/* ?J?E???^							*/
 
-	pOut->lRE = (long)0;				/* 出力データ初期化					*/
+	pOut->lRE = (long)0;				/* ?o??f?[?^??????					*/
 	pOut->lIM = (long)0;
-	ucOffset = (uchar)0;				/* オフセット初期化					*/
+	ucOffset = (uchar)0;				/* ?I?t?Z?b?g??????					*/
 
 	for(ucCnt = (uchar)0; ucCnt < IMP_DATA_NUM; ucCnt++)
-	{									/* データ積算						*/
+	{									/* ?f?[?^??Z						*/
 		pOut->lRE += (long)((long)CosTbl[ucOffset]*(long)(*pIn));
 		pOut->lIM += (long)((long)SinTbl[ucOffset]*(long)(*pIn));
 		pIn++;
 		ucOffset += (uchar)((HSRAM.ADC.ucSTS == ADC_IMP)
 							? DFT_DATA_OFFSET_50 : DFT_DATA_OFFSET_5);
-		if(ucOffset >= IMP_DATA_NUM)	/* オフセット更新					*/
+		if(ucOffset >= IMP_DATA_NUM)	/* ?I?t?Z?b?g?X?V					*/
 		{
 			ucOffset -= IMP_DATA_NUM;
 		}
@@ -595,13 +623,13 @@ void	Dft(struct IMP_T *pOut, ulong *pIn)
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	ConvImpBase										*/
+/*		?????			?F	ConvImpBase										*/
 /*																			*/
-/*		関数名称		：	インピベース補正								*/
+/*		???????		?F	?C???s?x?[?X??								*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 9	深田								*/
+/*		?P?????????	?F	2010/12/ 9	?[?c								*/
 /*																			*/
 /*		Z = (C * PATV / REF) + OS											*/
 /*																			*/
@@ -609,12 +637,12 @@ void	Dft(struct IMP_T *pOut, ulong *pIn)
 void	ConvImpBase(struct MEAS_IMP_T *pOut, struct IMP_T *pIn,
 											struct IMP_CALB_T *pCalb)
 {
-										/* pOut		:出力データへのポインタ	*/
-										/* pIn		:入力データへのポインタ	*/
-										/* pCalb	:係数へのポインタ		*/
+										/* pOut		:?o??f?[?^???|?C???^	*/
+										/* pIn		:????f?[?^???|?C???^	*/
+										/* pCalb	:?W?????|?C???^		*/
 
-	float	fRe;						/* 実部								*/
-	float	fIm;						/* 虚部								*/
+	float	fRe;						/* ????								*/
+	float	fIm;						/* ????								*/
 
 	fRe = (float)pCalb->sCR;			/* A = C							*/
 	fIm = (float)pCalb->sCX;
@@ -630,82 +658,82 @@ void	ConvImpBase(struct MEAS_IMP_T *pOut, struct IMP_T *pIn,
 	ImAdd(&fRe, &fIm, (float)pCalb->sOSR, (float)pCalb->sOSX);
 										/* A = (C * PATV / REF) + OS		*/
 
-	if(FtoS(&pOut->sRDT, fRe) == NG)	/* C虚部設定						*/
+	if(FtoS(&pOut->sRDT, fRe) == NG)	/* C???????						*/
 	{
 		pOut->sRDT = (short)0;
 	}
-	if(FtoS(&pOut->sXDT, fIm) == NG)	/* X設定							*/
+	if(FtoS(&pOut->sXDT, fIm) == NG)	/* X???							*/
 	{
 		pOut->sXDT = (short)0;
 	}
 	pOut->usZDT = GetImpZ(pOut->sRDT, pOut->sXDT);
-										/* Ｚ取得							*/
+										/* ?y?擾							*/
 }
 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	ConvImpZRX										*/
+/*		?????			?F	ConvImpZRX										*/
 /*																			*/
-/*		関数名称		：	ＺＲＸ補正										*/
+/*		???????		?F	?y?q?w??										*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 9	深田								*/
+/*		?P?????????	?F	2010/12/ 9	?[?c								*/
 /*																			*/
-/*		両足間の場合はＲＸ補正												*/
-/*			Ｒ'＋ｊＸ’＝（ｃｒ＋ｊｃｘ）＊（Ｒ＋ｊｘ）						*/
-/*					   ＝（ｃｒ＊Ｒ－ｃｘ＊ｘ）＋ｊ（ｃｒ＊ｘ＋ｃｘ＊Ｒ）	*/
-/*								Ｒ：補正前Ｒ＊１０（Ω）					*/
-/*								Ｘ：補正前Ｘ＊１０（Ω）					*/
-/*								ｃｒ：位相補正係数Ａ＊８０００ｈ			*/
-/*								ｃｘ：位相補正係数Ｂ＊８０００ｈ(２の補数)	*/
+/*		??????????q?w??												*/
+/*			?q'?{???w?f???i?????{???????j???i?q?{?????j						*/
+/*					   ???i???????q?|?????????j?{???i?????????{???????q?j	*/
+/*								?q?F???O?q???P?O?i???j					*/
+/*								?w?F???O?w???P?O?i???j					*/
+/*								?????F??????W???`???W?O?O?O??			*/
+/*								?????F??????W???a???W?O?O?O??(?Q???)	*/
 /*																			*/
 /****************************************************************************/
 void	ConvImpZRX(struct MEAS_IMP_T *pOut, struct MEAS_IMP_T *pIn,
 											ushort usConvA, short sConvB)
 {
-										/* pOut		:出力データへのポインタ	*/
-										/* pIn		:入力データへのポインタ	*/
-										/* usConvA	:調整係数A				*/
-										/* sConvB	:調整係数B				*/
+										/* pOut		:?o??f?[?^???|?C???^	*/
+										/* pIn		:????f?[?^???|?C???^	*/
+										/* usConvA	:?????W??A				*/
+										/* sConvB	:?????W??B				*/
 
 	pOut->sRDT = (short)DivRoundSL((long)(((long)usConvA * (long)pIn->sRDT)
 										- ((long)sConvB * (long)pIn->sXDT)),
 									(long)32768);
-										/* Ｒ補正							*/
+										/* ?q??							*/
 	pOut->sXDT = (short)DivRoundSL((long)(((long)usConvA * (long)pIn->sXDT)
 										+ ((long)sConvB * (long)pIn->sRDT)),
 									(long)32768);
-										/* Ｘ補正							*/
+										/* ?w??							*/
 
 	pOut->usZDT = GetImpZ(pOut->sRDT, pOut->sXDT);
-										/* Ｚ取得							*/
+										/* ?y?擾							*/
 }
 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	ChkImpStable									*/
+/*		?????			?F	ChkImpStable									*/
 /*																			*/
-/*		関数名称		：	インピ安定チェック								*/
+/*		???????		?F	?C???s????`?F?b?N								*/
 /*																			*/
-/*		作成年月日		：	2010/10/ 8	深田								*/
+/*		???N????		?F	2010/10/ 8	?[?c								*/
 /*																			*/
-/*		単体試験履歴	：	2022/ 8/ 8	小山								*/
+/*		?P?????????	?F	2022/ 8/ 8	???R								*/
 /*																			*/
 /****************************************************************************/
 void	ChkImpStable(void)
 {
-	float	fComp;						/* 比較値							*/
-	float	fScl;						/* スカラー量						*/
-	float	fSclThisIn;					/* 今回内部スカラー量				*/
+	float	fComp;						/* ??r?l							*/
+	float	fScl;						/* ?X?J???[??						*/
+	float	fSclThisIn;					/* ????????X?J???[??				*/
 
-	fComp = (float)(IMP_AVG + (float)1);/* 比較値初期化						*/
+	fComp = (float)(IMP_AVG + (float)1);/* ??r?l??????						*/
 	fSclThisIn = ConvScalar(ADC.IMP.THIS[IMP_OBJ_IN].lRE,
 								ADC.IMP.THIS[IMP_OBJ_IN].lIM);
-										/* 今回内部スカラー量取得			*/
-	if(MEAS.ucOBJ == IMP_OBJ_IN)		/* 内部測定の場合					*/
+										/* ????????X?J???[??擾			*/
+	if(MEAS.ucOBJ == IMP_OBJ_IN)		/* ??????????					*/
 	{
 //imp01 chg start
 //		if((IMP_IN_OPEN_MIN < fSclThisIn) && (fSclThisIn < IMP_IN_OPEN_MAX))
@@ -714,24 +742,24 @@ void	ChkImpStable(void)
 // 			|| ((HSRAM.ADC.ucSTS == ADC_IMP_5)
 // 			&& (IMP_IN_OPEN_MIN_5 < fSclThisIn) && (fSclThisIn < IMP_IN_OPEN_MAX_5)))
 // //imp01 chg end
-// 		{								/* オープン判定						*/
+// 		{								/* ?I?[?v??????						*/
 			fComp = (long)(((IMP_REF
 							* ConvScalar(ADC.IMP.LAST[IMP_OBJ_IN].lRE,
 											ADC.IMP.LAST[IMP_OBJ_IN].lIM))
 							/ fSclThisIn) - IMP_REF);
-										/* (8200*前回内部/今回内部)-8200	*/
+										/* (8200*?O?????/???????)-8200	*/
 		// }
 	}
-	else								/* 外部測定の場合					*/
+	else								/* ?O????????					*/
 	{
 		// if((float)(((float)ADC.IMP.THIS[IMP_OBJ_OUT].lRE
 		// 				* (float)ADC.IMP.THIS[IMP_OBJ_IN].lRE)
 		// 			+ ((float)ADC.IMP.THIS[IMP_OBJ_OUT].lIM
 		// 				* (float)ADC.IMP.THIS[IMP_OBJ_IN].lIM)) > (float)0)
-		// {								/* オープン判定1					*/
+		// {								/* ?I?[?v??????1					*/
 			fScl = ConvScalar(ADC.IMP.THIS[IMP_OBJ_OUT].lRE,
 								ADC.IMP.THIS[IMP_OBJ_OUT].lIM);
-										/* 今回外部スカラー量取得			*/
+										/* ????O???X?J???[??擾			*/
 // 			if(fSclThisIn
 // //imp01 chg start
 // //				&& (IMP_OUT_OPEN_MIN < fScl) && (fScl < IMP_OUT_OPEN_MAX))
@@ -740,40 +768,40 @@ void	ChkImpStable(void)
 // 					|| ((HSRAM.ADC.ucSTS == ADC_IMP_5)
 // 					&& (IMP_OUT_OPEN_MIN_5 < fScl) && (fScl < IMP_OUT_OPEN_MAX_5))))
 // //imp01 chg end
-// 			{							/* オープン判定2					*/
+// 			{							/* ?I?[?v??????2					*/
 				fComp = (float)(IMP_REF * (fScl
 						- ConvScalar(ADC.IMP.LAST[IMP_OBJ_OUT].lRE,
 										ADC.IMP.LAST[IMP_OBJ_OUT].lIM))
 						/ fSclThisIn);
-										/* 8200*(今回外部-前回外部)/今回内部*/
+										/* 8200*(????O??-?O??O??)/???????*/
 			// }
 		// }
 	}
 
-	if(fComp < (float)0)				/* 比較値の絶対値を取得				*/
+	if(fComp < (float)0)				/* ??r?l???Βl???擾				*/
 	{
 		fComp = -fComp;
 	}
 
-	if(fComp > IMP_AVG)					/* 平均範囲外の場合					*/
+	if(fComp > IMP_AVG)					/* ??????O???					*/
 	{
-		MEAS.ucAVGCNT = (uchar)0;		/* 平均回数初期化					*/
-		MEAS.ucSTBCNT = (uchar)0;		/* 安定回数初期化					*/
+		MEAS.ucAVGCNT = (uchar)0;		/* ???ω??????					*/
+		MEAS.ucSTBCNT = (uchar)0;		/* ??????????					*/
 	}
-	else								/* 平均範囲内の場合					*/
+	else								/* ??????????					*/
 	{
 		if(MEAS.ucAVGCNT < IMP_WAIT_MAX)
-		{								/* 平均回数最大値未満の場合			*/
-			MEAS.ucAVGCNT++;			/* 平均回数+1						*/
+		{								/* ???ω???l???????			*/
+			MEAS.ucAVGCNT++;			/* ???ω?+1						*/
 		}
 
-		if(fComp > IMP_STB)				/* 安定範囲外の場合	、				*/
+		if(fComp > IMP_STB)				/* ??????O???	?A				*/
 		{
-			MEAS.ucSTBCNT = (uchar)0;	/* 安定回数初期化					*/
+			MEAS.ucSTBCNT = (uchar)0;	/* ??????????					*/
 		}
 		else if(MEAS.ucSTBCNT < IMP_WAIT_MAX)
-		{								/* 安定回数最大値未満の場合			*/
-			MEAS.ucSTBCNT++;			/* 安定回数+1						*/
+		{								/* ???????l???????			*/
+			MEAS.ucSTBCNT++;			/* ?????+1						*/
 		}
 	}
 
@@ -784,95 +812,95 @@ void	ChkImpStable(void)
 // 			&& (MEAS.ucOBJ == IMP_OBJ_OUT)
 // 			&& !MEAS.ucSTBCNT && MEAS.ucCNT)
 // //ble02 chg end
-// 	{									/* カウントモード以外かつ人体で		*/
-// 										/* 不安定状態が複数回続いた場合		*/
-// 		MEAS.ucCNT = IMP_WAIT_MAX;		/* 測定回数を最大に設定して			*/
-// 										/* リファレンスから再測定する		*/
+// 	{									/* ?J?E???g???[?h??O????l???		*/
+// 										/* ?s??????????????????		*/
+// 		MEAS.ucCNT = IMP_WAIT_MAX;		/* ??????????????			*/
+// 										/* ???t?@?????X??????????		*/
 // 	}
 // //ble02 chg start
 // //	else if((MTR.MSTS == MSTS_CNT) || (MEAS.ucCNT < IMP_WAIT_MAX))
 // 	else if(((MTR.MSTS == MSTS_BLETEST) && (MTR.SSTS == SSTS_BLE_CNT))
 // 		|| (MEAS.ucCNT < IMP_WAIT_MAX))
 // //ble02 chg end
-// 	{									/* カウントモード又は測定回数範囲内	*/
-// 		MEAS.ucCNT++;					/* の場合は測定回数更新				*/
+// 	{									/* ?J?E???g???[?h???????????	*/
+// 		MEAS.ucCNT++;					/* ?????????X?V				*/
 // 	}
 
 	s_memcpy(&ADC.IMP.LAST[MEAS.ucOBJ], &ADC.IMP.THIS[MEAS.ucOBJ],
 										sizeof(struct IMP_T));
-										/* 前回値更新						*/
+										/* ?O??l?X?V						*/
 }
 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	ConvScalar										*/
+/*		?????			?F	ConvScalar										*/
 /*																			*/
-/*		関数名称		：	ベクトル⇒スカラー変換							*/
+/*		???????		?F	?x?N?g????X?J???[???							*/
 /*																			*/
-/*		作成年月日		：	2010/10/ 8	深田								*/
+/*		???N????		?F	2010/10/ 8	?[?c								*/
 /*																			*/
-/*		単体試験履歴	：	2014/ 1/16	高橋								*/
+/*		?P?????????	?F	2014/ 1/16	????								*/
 /*																			*/
 /****************************************************************************/
 float	ConvScalar(long lX, long lY)
 {
-										/* lX	:X成分						*/
-										/* lY	:Y成分						*/
+										/* lX	:X????						*/
+										/* lY	:Y????						*/
 	return((float)(((float)lX * (float)lX) + ((float)lY * (float)lY)));
-										/* スカラー量返却					*/
+										/* ?X?J???[???p					*/
 }
 
 
-//lllibから追加
+//lllib??????
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	s_memcpy										*/
+/*		?????			?F	s_memcpy										*/
 /*																			*/
-/*		関数名称		：	メモリコピー									*/
+/*		???????		?F	???????R?s?[									*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 7	深田								*/
+/*		?P?????????	?F	2010/12/ 7	?[?c								*/
 /*																			*/
 /****************************************************************************/
 void	s_memcpy(void *pOut, const void *pIn, size_t Size)
 {
-										/* pOut		:出力データへのポインタ	*/
-										/* pIn		:入力データへのポインタ	*/
-										/* Size		:データ長				*/
+										/* pOut		:?o??f?[?^???|?C???^	*/
+										/* pIn		:????f?[?^???|?C???^	*/
+										/* Size		:?f?[?^??				*/
 	for(; Size > (size_t)0; Size--)
 	{
 		(*(uchar*)pOut) = (*(uchar*)pIn);
 		pOut = (void*)(((uchar*)pOut) + 1);
-										/* 出力データに入力データをコピー	*/
+										/* ?o??f?[?^?????f?[?^???R?s?[	*/
 		pIn = (void*)(((uchar*)pIn) + 1);
-										/* 次のデータアドレスへ				*/
+										/* ????f?[?^?A?h???X??				*/
 	}
 }
 
 
 /****************************************************************************/
 /*																			*/
-/*		関数名			：	s_memset										*/
+/*		?????			?F	s_memset										*/
 /*																			*/
-/*		関数名称		：	メモリセット									*/
+/*		???????		?F	???????Z?b?g									*/
 /*																			*/
-/*		作成年月日		：	2009/ 5/14	小山								*/
+/*		???N????		?F	2009/ 5/14	???R								*/
 /*																			*/
-/*		単体試験履歴	：	2010/12/ 7	深田								*/
+/*		?P?????????	?F	2010/12/ 7	?[?c								*/
 /*																			*/
 /****************************************************************************/
 void	s_memset(void *pOut, uchar ucData, size_t Size)
 {
-										/* pOut		:出力データへのポインタ	*/
-										/* ucData	:入力データ				*/
-										/* Size		:データ長				*/
+										/* pOut		:?o??f?[?^???|?C???^	*/
+										/* ucData	:????f?[?^				*/
+										/* Size		:?f?[?^??				*/
 
 	for(; Size > (size_t)0; Size--)
 	{
-		*(uchar*)pOut = ucData;			/* 出力データを入力データで埋める	*/
+		*(uchar*)pOut = ucData;			/* ?o??f?[?^?????f?[?^??????	*/
 		pOut = (void*)(((uchar*)pOut) + 1);
-										/* 次のデータアドレスへ				*/
+										/* ????f?[?^?A?h???X??				*/
 	}
 }

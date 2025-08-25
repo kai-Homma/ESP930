@@ -1,0 +1,12 @@
+{
+    "files.associations": {
+        "string.h": "c",
+        "freertos.h": "c",
+        "at_inc.h": "c",
+        "ledc.h": "c",
+        "smbus.h": "c",
+        "adc_continuous.h": "c",
+        "esp_log.h": "c"
+    },
+    "C_Cpp.errorSquiggles": "disabled"
+}

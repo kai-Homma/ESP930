@@ -1,9 +1,16 @@
 // ***** ユーザ設定 *****
 #define KEY_WT                  15              //GPIO割り込みピン IO15 が負エッジでトリガ
-#define KEY_DOWN                16              //GPIO割り込みピン IO15 が負エッジでトリガ
+#define KEY_DOWN                16              //GPIO割り込みピン IO16 が負エッジでトリガ
+#define KEY_RIGHT               17              //GPIO割り込みピン IO17 が負エッジでトリガ
+#define KEY_UP                	18              //GPIO割り込みピン IO18 が負エッジでトリガ
+#define KEY_MENU                21              //GPIO割り込みピン IO21 が負エッジでトリガ
+#define KEY_LEFT                48              //GPIO割り込みピン IO48 が負エッジでトリガ
 #define EXAMPLE_ADC_UNIT        ADC_UNIT_1      // IO10 => ADC1
 #define EXAMPLE_ADC_CHANNEL     ADC_CHANNEL_9   // IO10 => CH9
-#define EXAMPLE_SAMPLE_FREQ     49000          // 20.4us間隔 
+
+#define EXAMPLE_SAMPLE_FREQ     	49000          // 20.4us間隔 
+#define EXAMPLE_SAMPLE_FREQ_5Hz     22727          // 44us間隔
+
 // #define SAMPLES_PER_BURST       25              // 1バーストあたりのサンプル数
 // #define BURST_COUNT             8               // バーストを繰り返す回数 (=8バースト)
 // PWM定義
@@ -11,6 +18,7 @@
 #define LEDC_TIMER_NUM         LEDC_TIMER_0
 #define LEDC_CHANNEL           LEDC_CHANNEL_0
 #define PWM_FREQ_HZ            4000000  // 4.04MHz
+
 // 出力ピン定義
 #define PIN_39    39   // IO39 -> Low ref
 #define PIN_40    40   // IO40 -> Low 50kHz

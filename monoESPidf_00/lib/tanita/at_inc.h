@@ -79,7 +79,9 @@
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "driver/i2c.h"
+#include "esp_sleep.h"
 
 #include "adc.h"
 #include "lcd.h"
-
+#include "gpio.h"
+#include "wifi.h"

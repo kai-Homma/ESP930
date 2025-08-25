@@ -24,6 +24,7 @@
 #define	ADC_IMP			(uchar)0x11		/*	5	インピ						*/
 
 
+
 /****************************************************************************/
 /*		定数定義															*/
 /****************************************************************************/
@@ -46,7 +47,7 @@
 //#define DFT_DATA_OFFSET_50	(uchar)13	/*			測定周波数：50kHz		*/
 //#define DFT_DATA_OFFSET_5	(uchar)11	/*			測定周波数：5kHz		*/
 #define DFT_DATA_OFFSET_50	(uchar)1	/*			測定周波数：50kHz		*/ //1に変更
-#define DFT_DATA_OFFSET_5	(uchar)3	/*			測定周波数：5kHz		*/
+#define DFT_DATA_OFFSET_5	(uchar)11	/*			測定周波数：5kHz		*/
 //imp01 chg end
 
 #define	IMP_FREQ_50KHZ	(uchar)0		/* インピ測定周波数	50kHz			*/
@@ -211,6 +212,7 @@ extern	void	InitImpConv(void);		/* インピ補正係数初期化				*/
 extern	uchar	ChkImpBase(uchar);		/* インピ基準抵抗範囲チェック		*/
 extern	void	SetImp(struct IMP_T *, struct IMP_T *);
 										/* インピ情報設定					*/
+extern	void	MeasImpInit(void);		/* インピ測定初期化					*/										
 extern	enum EVT_ID	MeasImp(void);		/* インピ測定						*/
 extern	void	ConvImp(void);			/* インピ補正						*/
 extern	uchar	AdjImp(struct IMP_CALB_T *, struct IMP_T *, struct IMP_T *);
