@@ -1,12 +1,11 @@
 {
     "files.associations": {
-        "string.h": "c",
-        "freertos.h": "c",
+        "random": "c",
+        "gpio_ll.h": "c",
+        "esp_etm.h": "c",
         "at_inc.h": "c",
-        "ledc.h": "c",
-        "smbus.h": "c",
-        "adc_continuous.h": "c",
-        "esp_log.h": "c"
-    },
-    "C_Cpp.errorSquiggles": "disabled"
+        "gptimer.h": "c",
+        "ledc_ll.h": "c",
+        "format": "c"
+    }
 }

@@ -6,18 +6,86 @@
 #include "esp_adc/adc_continuous.h"
 #include "freertos/FreeRTOS.h"
 
+#include "driver/gptimer.h"
+#include "hal/adc_hal.h"     // LL
+#include "soc/gpio_reg.h" 
+
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+
+// #include "hal/ledc_ll.h"       // LL API 定義
+// #include "soc/ledc_struct.h"  // LEDC レジスタ定義と LEDC 変数
+
+// static bool use_this_frame = false;   // 片方のバンクを無視する用
+
+#define ADC_VFS_MV   3000
+#define ADC_MAX_CODE 4095
+
 extern const char *TAG;
 extern const char url;
 adc_continuous_handle_t s_adc_handle;
 extern QueueHandle_t s_gpio_evt_queue;
+
+static adc_cali_handle_t s_adc_cali = NULL;   // ユニット×減衰×bit幅で1つ
+
+static gptimer_handle_t gptimer;
+
+
+static inline void IRAM_ATTR gpio_fast_set_high(uint32_t gpio_num)
+{
+    if (gpio_num < 32) {
+        REG_WRITE(GPIO_OUT_W1TS_REG, 1UL << gpio_num);           // GPIO0‑31
+    } else {
+        REG_WRITE(GPIO_OUT1_W1TS_REG, 1UL << (gpio_num - 32));   // GPIO32‑63
+    }
+}
+
+//タイマー割り込みでタイミングを合わせて、正弦波生成とADC開始のタイミングを合わせる
+static bool IRAM_ATTR on_timer_alarm(gptimer_handle_t timer,
+                                     const gptimer_alarm_event_data_t *edata,
+                                     void *user_ctx)
+{
+    ledc_timer_resume(LEDC_TIMER_SPEED_MODE, LEDC_TIMER_NUM);
+    gpio_fast_set_high(PIN_42);  // GPIO High（最小ジッタ）        
+    // gpio_set_level(PIN_42, 1);
+    adc_hal_digi_enable(true);        // ② ADC デジタル部を有効
+    // adc_hal_digi_connect(true);       //    DMA へ流し始める
+
+    // ノンブロッキング & IRAMだけを呼ぶ。ログ禁止。
+    return true; // trueで再スケジュールを要求（IDF仕様）
+}
+
+void timer_init(void)
+{
+    gptimer_config_t cfg = {
+        .clk_src       = GPTIMER_CLK_SRC_APB,
+        .direction     = GPTIMER_COUNT_UP,
+        .resolution_hz = 40 * 1000 * 1000,   // 40MHz
+    };
+    ESP_ERROR_CHECK(gptimer_new_timer(&cfg, &gptimer));
+
+    gptimer_event_callbacks_t cbs = {
+        .on_alarm = on_timer_alarm,
+    };
+    ESP_ERROR_CHECK(gptimer_register_event_callbacks(gptimer, &cbs, NULL));
+
+    gptimer_alarm_config_t alarm = {
+        .alarm_count = 500,                 // 12.5us
+        .reload_count = 0,
+        .flags.auto_reload_on_alarm = false,
+    };
+    ESP_ERROR_CHECK(gptimer_set_alarm_action(gptimer, &alarm));
+    ESP_ERROR_CHECK(gptimer_enable(gptimer));
+}
+
 // ----------------------------------------------------------------------
 // ADC連続サンプリングドライバを初期化
 void adc_continuous_init(void)
 {
     // 1) Handle用の設定
     adc_continuous_handle_cfg_t handle_cfg = {
-        .max_store_buf_size = 1200,     // DMAバッファサイズ(要調整)
-        .conv_frame_size = 200,         // 一度に読み取るフレームサイズ(要調整)
+        .max_store_buf_size = ADC_IMP_STORE_MAX * IMP_DATA_NUM * 4,     // DMAバッファサイズ(要調整)
+        .conv_frame_size = ADC_IMP_STORE_MAX * IMP_DATA_NUM,         // 一度に読み取るフレームサイズ(要調整)
     };
     ESP_ERROR_CHECK(adc_continuous_new_handle(&handle_cfg, &s_adc_handle));
 
@@ -36,51 +104,31 @@ void adc_continuous_init(void)
     pattern.unit = 0;   // ADC1 => "0" (ADC_UNIT_2は index=1)
     pattern.channel = EXAMPLE_ADC_CHANNEL; // 0
     pattern.bit_width = SOC_ADC_DIGI_MAX_BITWIDTH; // 12bit
-    pattern.atten = ADC_ATTEN_DB_12; // 入力ATTENを0dBに (必要に応じてDB_11などに)
+    pattern.atten = ADC_ATTEN_DB_12; // 入力ATTENを12dBに (必要に応じてDB_11などに)
 
     config.pattern_num = 1;
     config.adc_pattern = &pattern;
     
 
     ESP_ERROR_CHECK(adc_continuous_config(s_adc_handle, &config));
+
+    adc_cali_curve_fitting_config_t cfg = {
+        .unit_id  = ADC_UNIT_1,
+        .atten    = pattern.atten,
+        .bitwidth = pattern.bit_width,              // ADC_BITWIDTH_DEFAULT でもOK
+    };
+    ESP_ERROR_CHECK(adc_cali_create_scheme_curve_fitting(&cfg, &s_adc_cali));
+
 }
 
-void imp_calib(void)
+static inline uint16_t adc_code_from_raw_cali(adc_cali_handle_t h, uint16_t raw)
 {
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lIM = -10879;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lRE = 12611;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lIM = -10709;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lRE = 12240;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lIM = -11082;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lRE = 12510;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lIM = -2667;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lRE = 2969;
-    AdjImp(&SYS.INF.IMPCALB,
-							&FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN],
-							&FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN]);
-
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lIM = 7927;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lRE = 2823;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lIM = 7758;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lRE = 2767;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lIM = 7959;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lRE = 2833;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lIM = 1962;
-    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lRE = 691;
-    AdjImp(&SYS.INF.IMPCALB_5,
-                            &FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN],
-                            &FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN]);
-
-    SYS.INF.IMPCONV.usCOEFA = IMPCOEF_CR_DEF;
-    SYS.INF.IMPCONV.sCOEFB = IMPCOEF_CX_DEF;
-    SYS.INF.IMPCONV_5.usCOEFA = IMPCOEF_CR_DEF_5;
-    SYS.INF.IMPCONV_5.sCOEFB = IMPCOEF_CX_DEF_5;
-    SYS.INF.IMPCALB.sCR = SYS.INF.IMPCALB.sCR;
-    SYS.INF.IMPCALB.sCX = SYS.INF.IMPCALB.sCX;
-    SYS.INF.IMPCALB.sOSR = SYS.INF.IMPCALB.sOSR;
-    SYS.INF.IMPCALB.sOSX = SYS.INF.IMPCALB.sOSX;
-
-    SYS.INF.ucIMPCONVSTS = ON;
+    int mv = 0;
+    if (adc_cali_raw_to_voltage(h, raw, &mv) != ESP_OK) return 0;  // 失敗時の扱いは任意
+    if (mv < 0) mv = 0;
+    if (mv > ADC_VFS_MV) mv = ADC_VFS_MV;                          // クリップ
+    // 0..VFS[mV] → 0..4095 を整数でスケーリング（丸め込み）
+    return (uint16_t)(((uint64_t)mv * ADC_MAX_CODE + (ADC_VFS_MV/2)) / ADC_VFS_MV);
 }
 
 // ディープスリープ移行タスク
@@ -101,13 +149,90 @@ void deep_sleep(void)
 
 }
 
+
+void imp_calib(void)
+{
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lIM =     -661023;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lRE =     -190809;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lIM =    -645542;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lRE =    -188594;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lIM =     -660509;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lRE =     -199823;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lIM =    -162825;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lRE =    -49872;
+    AdjImp(&SYS.INF.IMPCALB,
+							&FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN],
+							&FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN]);
+
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lIM =     314849;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lRE =     148016;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lIM =    307991;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lRE =    144635;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lIM =     315714;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lRE =     148540;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lIM =    76756;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lRE =    36035;
+    AdjImp(&SYS.INF.IMPCALB_5,
+                            &FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN],
+                            &FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN]);
+
+    SYS.INF.IMPCONV.usCOEFA = IMPCOEF_CR_DEF;
+    SYS.INF.IMPCONV.sCOEFB = IMPCOEF_CX_DEF;
+    SYS.INF.IMPCONV_5.usCOEFA = IMPCOEF_CR_DEF_5;
+    SYS.INF.IMPCONV_5.sCOEFB = IMPCOEF_CX_DEF_5;
+    SYS.INF.IMPCALB.sCR = SYS.INF.IMPCALB.sCR;
+    SYS.INF.IMPCALB.sCX = SYS.INF.IMPCALB.sCX;
+    SYS.INF.IMPCALB.sOSR = SYS.INF.IMPCALB.sOSR;
+    SYS.INF.IMPCALB.sOSX = SYS.INF.IMPCALB.sOSX;
+
+    SYS.INF.ucIMPCONVSTS = ON;
+}
+
+//3点調整。ADCの補正で不要となった
+void imp_calib_3point(void)
+{
+    //50khz
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lIM = -413470;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN].lRE = 110000;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lIM = -808981;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_OUT].lRE = 210986;
+
+    FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_IN].lIM = -417009;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_IN].lRE = 99024;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_OUT].lIM = -604363;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_OUT].lRE = 141089;
+    FUNC.ADJ.Z_600orm_50k =  GetImpZ(FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_OUT].lIM, FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_OUT].lRE)/GetImpZ(FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_IN].lIM, FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_IN].lRE);
+
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lIM = -417425;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN].lRE = 98352;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lIM = -201578;
+    FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_OUT].lRE = 45933;
+
+    //2区間直線補正
+    // AdjImp_3point(&SYS.INF.IMPCALB_L,&SYS.INF.IMPCALB_H,
+	// 						&FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN],
+    //                         &FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_IN],
+	// 						&FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN]);
+
+    //2次曲線補正
+    AdjImp_3pointQuad(&SYS.INF.IMPCALB,
+							&FUNC.ADJ.CALB.IMP[IMP_BASE_H][IMP_OBJ_IN],
+                            &FUNC.ADJ.CALB.IMP[IMP_BASE_M][IMP_OBJ_IN],
+							&FUNC.ADJ.CALB.IMP[IMP_BASE_L][IMP_OBJ_IN]);
+
+    SYS.INF.IMPCONV.usCOEFA = IMPCOEF_CR_DEF;
+    SYS.INF.IMPCONV.sCOEFB = IMPCOEF_CX_DEF;
+    SYS.INF.IMPCONV_5.usCOEFA = IMPCOEF_CR_DEF_5;
+    SYS.INF.IMPCONV_5.sCOEFB = IMPCOEF_CX_DEF_5;
+
+    SYS.INF.ucIMPCONVSTS = ON;
+}
+
+
 // ----------------------------------------------------------------------
 //  トリガを待って => 連続サンプリング160回 => 結果出力 => 停止
 void adc_capture_task(void *arg)
 {
-    
-    
-    
     long a;
     long b;
     long c;
@@ -117,6 +242,7 @@ void adc_capture_task(void *arg)
     float R;
     float X;
     float Z;
+    // adc_continuous_evt_data_t info;
 
     //周波数
     // HSRAM.ADC.ucSTS = ADC_IMP;
@@ -134,46 +260,53 @@ void adc_capture_task(void *arg)
     ESP_LOGI(TAG, "adc_capture_task start");
 
     int sample_index = 0;
-    uint16_t sample_data[total_samples];
-    imp_calib();
+    uint32_t sample_data[total_samples];
 
     char urlFinal[250];
+    vTaskDelay(pdMS_TO_TICKS(1000));
     // gpio_set_level(PIN_47, 1);
     // ESP_ERROR_CHECK(adc_continuous_start(s_adc_handle));
     // gpio_set_level(PIN_42, 1); //NT1000スタート時の波形の位相は初期化される
     // gpio_set_level(PIN_47, 0);
     while (1) {
         
-        // --- IO15 負エッジ割り込みを待つ ---
-        // int dummy;
-        // if (xQueueReceive(s_gpio_evt_queue, &dummy, portMAX_DELAY)) {
-            // 割り込みで通知があったら、ADC連続サンプリング開始
-            // ESP_LOGI(TAG, "Trigger detected on IO15 -> Start ADC capture!");
+            gpio_set_level(PIN_47, 1);  //アナログ電源ON→少し待つ
+            timer_init();
+            vTaskDelay(pdMS_TO_TICKS(2000));
 
-            // ESP_ERROR_CHECK(adc_continuous_start(s_adc_handle));
-            // ledc_timer_rst(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM);
-            // ledc_timer_reset(LEDC_LOW_SPEED_MODE,LEDC_TIMER_NUM);
-            // ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM, 2);
 
-            // ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM);
-            // gpio_set_level(PIN_47, 0);
+            adc_continuous_start(s_adc_handle);   // ドライバ側フラグを true にする
+            adc_hal_digi_enable(false);                            // ハード側をすぐ OFF
+            adc_continuous_flush_pool(s_adc_handle);
+            adc_hal_digi_reset();
+            // adc_hal_digi_connect(false);                           //     （DMA も切る）
 
-            
-            
-            gpio_set_level(PIN_47, 1);
-            // vTaskDelay(pdMS_TO_TICKS(3000));
-            adc_continuous_start(s_adc_handle);
-            
-            gpio_set_level(PIN_42, 1); //NT1000スタート時の波形の位相は初期化される
+
+            // 同時起動
+            gptimer_start(gptimer);
             vTaskDelay(pdMS_TO_TICKS(3000));
-            // adc_continuous_start(s_adc_handle);
+
+            // /* -------- 割り込み禁止開始 -------- */
+            // // portENTER_CRITICAL(&sync_mux);
+            
+
+            // vTaskDelay(pdMS_TO_TICKS(1000));
+            // adc_continuous_start(s_adc_handle); //ここ起動が位相がそろう。理由は謎
+            
+            // gpio_set_level(PIN_42, 1); //NT1000スタート時の波形の位相は初期化される
+
+            /* -------- 割り込み禁止終了 -------- */
+            // portEXIT_CRITICAL(&sync_mux);
+
 
             // 必要なら20µs×200=約4ms程度で終了する想定(誤差あり)
             // 読み取り用バッファ
             uint8_t result_buffer[2048];
+            // int start_offset = 0;
 
             //内部
             int cycle = 0;
+            int mv = 0;
             MEAS.ucOBJ = 0;
             MEAS.ucSTBCNT = 0;
             MEAS.ucAVGCNT = 0;
@@ -183,7 +316,7 @@ void adc_capture_task(void *arg)
             gpio_set_level(PIN_39, 0);
             memset(&ADC.IMP.STORE, (uchar)0, sizeof(struct ADC_IMP_STORE_T));
             // 初期データをフラッシュ（読み取って捨てる）
-            while (cycle < 10) {
+            while (cycle < 5) {
                 uint32_t flush_ret_num = 0;
                 esp_err_t flush_ret = adc_continuous_read(
                     s_adc_handle,
@@ -203,7 +336,7 @@ void adc_capture_task(void *arg)
                 cycle++;
             }
             // total 200サンプル (25 x 8バースト)
-            
+
             memset(ADC.IMP.SUM.ulDATA, 0, sizeof(ADC.IMP.SUM.ulDATA));
             while (MEAS.ucSTBCNT < IMP_STB_MEAS) {
                 sample_index = 0;
@@ -213,7 +346,7 @@ void adc_capture_task(void *arg)
                     esp_err_t ret = adc_continuous_read(
                         s_adc_handle,
                         result_buffer,
-                        sizeof(result_buffer),
+                        ADC_IMP_STORE_MAX * IMP_DATA_NUM,
                         &ret_num,
                         1000 // timeout [ms]
                     );
@@ -226,14 +359,15 @@ void adc_capture_task(void *arg)
                         while (idx < ret_num && sample_index < total_samples) {
                             uint16_t raw_val = result_buffer[idx] |
                                             (result_buffer[idx+1] << 8);
+                            raw_val &= 0x0FFF; 
                             // channel = result_buffer[idx+2]; など
-                            sample_data[sample_index] = ((raw_val>>= 4) & 0xFFF); // 12bit 4bitつぶし
+                            // sample_data[sample_index] = ((raw_val>>= 4) & 0xFFF); // 12bit 2bitつぶし
+                            adc_cali_raw_to_voltage(s_adc_cali, raw_val, &mv); //直線性補正
+                            sample_data[sample_index] = mv;
+                            // sample_data[sample_index] = ((mv>>= 2) & 0xFFF);
                             // sample_data[sample_index] = (raw_val & 0xFFF) ; // 12bit
-                            ADC.IMP.SUM.ulDATA[sample_index % IMP_DATA_NUM] += sample_data[sample_index];///ADC_IMP_STORE_MAX;
+                            ADC.IMP.SUM.ulDATA[sample_index % IMP_DATA_NUM] += sample_data[sample_index]/4; //÷4は分解能と精度によって変えていいと思う。
                             sample_index++; 
-                            // if ((sample_index%25)==0){
-                            //     MeasImp();                                               
-                            // }
 
                             idx += offset; // 次へ
                         }
@@ -247,15 +381,15 @@ void adc_capture_task(void *arg)
                     }
 
                 }
-                // ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, ZZZ = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
                 // for (int i = 0; i < total_samples; i++) {
-                //     ESP_LOGI(TAG, "sample[%03d] = %d", i, sample_data[i]);
+                //    ESP_LOGI(TAG, "sample[%03d] = %lu", i, sample_data[i]);
                 // }
                 MeasImp();
+                // ESP_LOGI(TAG, "lIM = %ld, lRE = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE); 
             }
-            ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, ZZZ = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
             a = ADC.IMP.THIS[MEAS.ucOBJ].lIM;
             b = ADC.IMP.THIS[MEAS.ucOBJ].lRE;
+            ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, ZZZ = %ld", a, b, GetImpZ(a, b)); 
             // for (int i = 0; i < total_samples; i++) {
             //     ESP_LOGI(TAG, "sample[%03d] = %d", i, sample_data[i]);
             // }
@@ -264,12 +398,12 @@ void adc_capture_task(void *arg)
             MEAS.ucOBJ = 1;
             MEAS.ucSTBCNT = 0;
             MEAS.ucAVGCNT = 0;
+            
             gpio_set_level(PIN_39, 1);
             MeasImpInit();
-            // memset(&ADC.IMP.STORE, (uchar)0, sizeof(struct ADC_IMP_STORE_T));
             // 初期データをフラッシュ（読み取って捨てる）
             cycle = 0;
-            while (cycle < 10) {
+            while (cycle < 5) {
                 uint32_t flush_ret_num = 0;
                 esp_err_t flush_ret = adc_continuous_read(
                     s_adc_handle,
@@ -289,8 +423,7 @@ void adc_capture_task(void *arg)
                 cycle++;
             }
             // total 200サンプル (25 x 8バースト)
-            // const int total_samples = ADC_IMP_STORE_MAX * IMP_DATA_NUM;
-            // sample_data[200] = {0};
+
             cycle = 0;
             memset(ADC.IMP.SUM.ulDATA, 0, sizeof(ADC.IMP.SUM.ulDATA));
             while (MEAS.ucSTBCNT < IMP_STB_MEAS) {
@@ -300,27 +433,30 @@ void adc_capture_task(void *arg)
                     esp_err_t ret = adc_continuous_read(
                         s_adc_handle,
                         result_buffer,
-                        sizeof(result_buffer),
+                        ADC_IMP_STORE_MAX * IMP_DATA_NUM,
                         &ret_num,
                         1000 // timeout [ms]
                     );
                     if (ret == ESP_OK && ret_num > 0) {
+                        // use_this_frame = !use_this_frame;  // A→B→A→B…
+                        // if (!use_this_frame) continue;     // B は無視
                         // NORMALフォーマット: 1サンプル4バイト
                         //  下位2バイト: RAW (12bit)
                         //  上位バイト: channel etc.
                         int idx = 0;
-                        
+                        // ESP_LOGI(TAG, "ret_num = %ld", ret_num); 
                         while (idx < ret_num && sample_index < total_samples) {
                             uint16_t raw_val = result_buffer[idx] |
                                             (result_buffer[idx+1] << 8);
+                            raw_val &= 0x0FFF; 
                             // channel = result_buffer[idx+2]; など
-                            sample_data[sample_index] = ((raw_val>>= 4) & 0xFFF); // 12bit 下2bitつぶし
+                            // sample_data[sample_index] = ((raw_val>>= 4) & 0xFFF); // 12bit 2bitつぶし
+                            adc_cali_raw_to_voltage(s_adc_cali, raw_val, &mv); //直線性補正
+                            sample_data[sample_index] = mv;
+                            // sample_data[sample_index] = ((mv>>= 2) & 0xFFF);
                             // sample_data[sample_index] = (raw_val & 0xFFF) ; // 12bit
-                            ADC.IMP.SUM.ulDATA[sample_index % IMP_DATA_NUM] += sample_data[sample_index];///ADC_IMP_STORE_MAX;
+                            ADC.IMP.SUM.ulDATA[sample_index % IMP_DATA_NUM] += sample_data[sample_index]/4; //÷4は分解能と精度によって変えていいと思う。
                             sample_index++; 
-                            // if ((sample_index%25)==0){
-                            //     MeasImp();                                               
-                            // }
 
                             idx += offset; // 次へ
                         }
@@ -334,33 +470,52 @@ void adc_capture_task(void *arg)
                     }
                     
                 }
-                // ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, Z = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
                 MeasImp();
-                 
+                // ESP_LOGI(TAG, "lIM = %ld, lRE = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE); 
             }
-            ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, Z = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
             c = ADC.IMP.THIS[MEAS.ucOBJ].lIM;
             d = ADC.IMP.THIS[MEAS.ucOBJ].lRE;
+            ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, Z = %ld", c, d, GetImpZ(c, d)); 
             // 規定数(200)サンプル読み取り完了 -> 停止
             ESP_ERROR_CHECK(adc_continuous_stop(s_adc_handle));
+            ESP_ERROR_CHECK(adc_continuous_deinit(s_adc_handle));
             gpio_set_level(PIN_42, 0);
             gpio_set_level(PIN_47, 0);
 
             // ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM, 0);
             // gpio_set_level(PIN_42, 0);
 
-            // // シリアル出力 (デバッグ表示)
-            // //  20サンプル×8バーストなど分割してもOK
+            // 波形確認 (デバッグ用)
+            //  20サンプル×8バーストなど分割してもOK
             // for (int i = 0; i < total_samples; i++) {
-            //     ESP_LOGI(TAG, "sample[%03d] = %d", i, sample_data[i]);
+            //     ESP_LOGI(TAG, "sample[%03d] = %lu", i, sample_data[i]);
             // }
 
-            //調整
+            //　調整値確認 (デバッグ用)
             // ESP_LOGI(TAG, "sCS = %d, sCX = %d, sOCS = %d, sOCX = %d", SYS.INF.IMPCALB.sCR,SYS.INF.IMPCALB.sCX,SYS.INF.IMPCALB.sOSR,SYS.INF.IMPCALB.sOSX );
             
-
             //補正
-            
+            imp_calib();
+
+            //3点補正
+            // imp_calib_3point();
+
+            //2区間直線補正用
+            // if(HSRAM.ADC.ucSTS == ADC_IMP){
+            //     if(GetImpZ(c, d)/GetImpZ(a, b)>FUNC.ADJ.Z_600orm_50k){
+            //         SYS.INF.IMPCALB=SYS.INF.IMPCALB_H;
+            //         ESP_LOGI(TAG, "600以上");
+            //     }else{
+            //         SYS.INF.IMPCALB=SYS.INF.IMPCALB_L;
+            //     }
+            // }else{
+            //     if(GetImpZ(c, d)/GetImpZ(a, b)>FUNC.ADJ.Z_600orm_5k){
+            //         SYS.INF.IMPCALB_5=SYS.INF.IMPCALB_5_H;
+            //     }else{
+            //         SYS.INF.IMPCALB_5=SYS.INF.IMPCALB_5_L;
+            //     }
+            // }
+
             ConvImp();
 
             if (HSRAM.ADC.ucSTS == ADC_IMP){
@@ -397,230 +552,3 @@ void adc_capture_task(void *arg)
     }
 }
 
-
-
-// // ----------------------------------------------------------------------
-// //  トリガを待って => 連続サンプリング160回 => 結果出力 => 停止
-// void adc_capture(void)
-// {
-    
-//     HSRAM.ADC.ucSTS = ADC_IMP;
-
-    
-//     ESP_LOGI(TAG, "adc_capture_task start");
-
-//     const int total_samples = ADC_IMP_STORE_MAX * IMP_DATA_NUM;
-//     int sample_index = 0;
-//     uint16_t sample_data[total_samples];
-//     imp_calib();
-//     // gpio_set_level(PIN_47, 1);
-//     // ESP_ERROR_CHECK(adc_continuous_start(s_adc_handle));
-//     // gpio_set_level(PIN_42, 1); //NT1000スタート時の波形の位相は初期化される
-//     // gpio_set_level(PIN_47, 0);
-
-//     // 割り込みで通知があったら、ADC連続サンプリング開始
-//     // ESP_LOGI(TAG, "Trigger detected on IO15 -> Start ADC capture!");
-
-//     // ESP_ERROR_CHECK(adc_continuous_start(s_adc_handle));
-//     // ledc_timer_rst(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM);
-//     // ledc_timer_reset(LEDC_LOW_SPEED_MODE,LEDC_TIMER_NUM);
-//     // ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM, 2);
-
-//     // ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM);
-//     // gpio_set_level(PIN_47, 0);
-//     gpio_set_level(PIN_47, 1);
-//     adc_continuous_start(s_adc_handle);
-//     gpio_set_level(PIN_42, 1); //NT1000スタート時の波形の位相は初期化される
-
-//     // adc_continuous_start(s_adc_handle);
-
-//     // 必要なら20µs×200=約4ms程度で終了する想定(誤差あり)
-//     // 読み取り用バッファ
-//     uint8_t result_buffer[2048];
-
-//     //内部
-//     int cycle = 0;
-//     MEAS.ucOBJ = 0;
-//     MEAS.ucSTBCNT = 0;
-//     MEAS.ucAVGCNT = 0;
-//     // gpio_set_level(PIN_42, 1);
-    
-//     gpio_set_level(PIN_39, 0);
-//     memset(&ADC.IMP.STORE, (uchar)0, sizeof(struct ADC_IMP_STORE_T));
-//     // 初期データをフラッシュ（読み取って捨てる）
-//     while (cycle < 6) {
-//         uint32_t flush_ret_num = 0;
-//         esp_err_t flush_ret = adc_continuous_read(
-//             s_adc_handle,
-//             result_buffer,
-//             sizeof(result_buffer),
-//             &flush_ret_num,
-//             100 // タイムアウト [ms]
-//         );
-//         if (flush_ret == ESP_OK && flush_ret_num > 0) {
-//             // ESP_LOGI(TAG, "Initial ADC data flushed");
-//         } else if (flush_ret == ESP_ERR_TIMEOUT) {
-//             ESP_LOGW(TAG, "Initial ADC flush read timeout");
-//         } else {
-//             ESP_LOGE(TAG, "ADC flush read error: %s", esp_err_to_name(flush_ret));
-//             // 必要に応じてエラーハンドリング
-//         }
-//         cycle++;
-//     }
-//     // total 200サンプル (25 x 8バースト)
-    
-//     memset(ADC.IMP.SUM.ulDATA, 0, sizeof(ADC.IMP.SUM.ulDATA));
-//     while (MEAS.ucSTBCNT < IMP_STB_MEAS) {
-//         sample_index = 0;
-        
-//         while (sample_index < total_samples) {
-//             uint32_t ret_num = 0;
-//             esp_err_t ret = adc_continuous_read(
-//                 s_adc_handle,
-//                 result_buffer,
-//                 sizeof(result_buffer),
-//                 &ret_num,
-//                 1000 // timeout [ms]
-//             );
-//             if (ret == ESP_OK && ret_num > 0) {
-//                 // NORMALフォーマット: 1サンプル4バイト
-//                 //  下位2バイト: RAW (12bit)
-//                 //  上位バイト: channel etc.
-//                 int idx = 0;
-                
-//                 while (idx < ret_num && sample_index < total_samples) {
-//                     uint16_t raw_val = result_buffer[idx] |
-//                                     (result_buffer[idx+1] << 8);
-//                     // channel = result_buffer[idx+2]; など
-//                     // sample_data[sample_index] = ((raw_val>>= 2) & 0xFFF); // 12bit
-//                     sample_data[sample_index] = (raw_val & 0xFFF); // 12bit
-//                     ADC.IMP.SUM.ulDATA[sample_index % IMP_DATA_NUM] += sample_data[sample_index];///ADC_IMP_STORE_MAX;
-//                     sample_index++; 
-//                     // if ((sample_index%25)==0){
-//                     //     MeasImp();                                               
-//                     // }
-
-//                     idx += 4; // 次へ
-
-//                 }
-                
-//                 // ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, ZZZ = %d", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
-//             } else if (ret == ESP_ERR_TIMEOUT) {
-//                 ESP_LOGW(TAG, "adc_continuous_read timeout");
-//             } else {
-//                 ESP_LOGE(TAG, "adc_continuous_read error: %s", esp_err_to_name(ret));
-//                 break;
-//             }
-
-//         }
-//         MeasImp();
-        
-//     }
-//     ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, ZZZ = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
-
-//     //外部
-//     MEAS.ucOBJ = 1;
-//     MEAS.ucSTBCNT = 0;
-//     MEAS.ucAVGCNT = 0;
-//     gpio_set_level(PIN_39, 1);
-//     memset(&ADC.IMP.STORE, (uchar)0, sizeof(struct ADC_IMP_STORE_T));
-//     // 初期データをフラッシュ（読み取って捨てる）
-//     cycle = 0;
-//     while (cycle < 6) {
-//         uint32_t flush_ret_num = 0;
-//         esp_err_t flush_ret = adc_continuous_read(
-//             s_adc_handle,
-//             result_buffer,
-//             sizeof(result_buffer),
-//             &flush_ret_num,
-//             100 // タイムアウト [ms]
-//         );
-//         if (flush_ret == ESP_OK && flush_ret_num > 0) {
-//             // ESP_LOGI(TAG, "Initial ADC data flushed");
-//         } else if (flush_ret == ESP_ERR_TIMEOUT) {
-//             ESP_LOGW(TAG, "Initial ADC flush read timeout");
-//         } else {
-//             ESP_LOGE(TAG, "ADC flush read error: %s", esp_err_to_name(flush_ret));
-//             // 必要に応じてエラーハンドリング
-//         }
-//         cycle++;
-//     }
-//     // total 200サンプル (25 x 8バースト)
-//     // const int total_samples = ADC_IMP_STORE_MAX * IMP_DATA_NUM;
-//     // sample_data[200] = {0};
-//     cycle = 0;
-//     memset(ADC.IMP.SUM.ulDATA, 0, sizeof(ADC.IMP.SUM.ulDATA));
-//     while (MEAS.ucSTBCNT < IMP_STB_MEAS) {
-//         sample_index = 0;
-//         while (sample_index < total_samples) {
-//             uint32_t ret_num = 0;
-//             esp_err_t ret = adc_continuous_read(
-//                 s_adc_handle,
-//                 result_buffer,
-//                 sizeof(result_buffer),
-//                 &ret_num,
-//                 1000 // timeout [ms]
-//             );
-//             if (ret == ESP_OK && ret_num > 0) {
-//                 // NORMALフォーマット: 1サンプル4バイト
-//                 //  下位2バイト: RAW (12bit)
-//                 //  上位バイト: channel etc.
-//                 int idx = 0;
-                
-//                 while (idx < ret_num && sample_index < total_samples) {
-//                     uint16_t raw_val = result_buffer[idx] |
-//                                     (result_buffer[idx+1] << 8);
-//                     // channel = result_buffer[idx+2]; など
-//                     // sample_data[sample_index] = ((raw_val>>= 2) & 0xFFF); // 12bit 下2bitつぶし
-//                     sample_data[sample_index] = (raw_val & 0xFFF); // 12bit
-//                     ADC.IMP.SUM.ulDATA[sample_index % IMP_DATA_NUM] += sample_data[sample_index];///ADC_IMP_STORE_MAX;
-//                     sample_index++; 
-//                     // if ((sample_index%25)==0){
-//                     //     MeasImp();                                               
-//                     // }
-
-//                     idx += 4; // 次へ
-//                 }
-                
-//                 // ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, Z = %d", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
-//             } else if (ret == ESP_ERR_TIMEOUT) {
-//                 ESP_LOGW(TAG, "adc_continuous_read timeout");
-//             } else {
-//                 ESP_LOGE(TAG, "adc_continuous_read error: %s", esp_err_to_name(ret));
-//                 break;
-//             }
-            
-//         }
-//         MeasImp();
-            
-//     }
-//     ESP_LOGI(TAG, "lIM = %ld, lRE = %ld, Z = %ld", ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE, GetImpZ(ADC.IMP.THIS[MEAS.ucOBJ].lIM, ADC.IMP.THIS[MEAS.ucOBJ].lRE)); 
-    
-//     // 規定数(200)サンプル読み取り完了 -> 停止
-//     ESP_ERROR_CHECK(adc_continuous_stop(s_adc_handle));
-//     gpio_set_level(PIN_42, 0);
-//     gpio_set_level(PIN_47, 0);
-
-//     // ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_TIMER_NUM, 0);
-//     // gpio_set_level(PIN_42, 0);
-
-//     // シリアル出力 (デバッグ表示)
-//     //  20サンプル×8バーストなど分割してもOK
-//     // for (int i = 0; i < total_samples; i++) {
-//     //     ESP_LOGI(TAG, "sample[%03d] = %d", i, sample_data[i]);
-//     // }
-
-//     //調整
-//     // ESP_LOGI(TAG, "sCS = %d, sCX = %d, sOCS = %d, sOCX = %d", SYS.INF.IMPCALB.sCR,SYS.INF.IMPCALB.sCX,SYS.INF.IMPCALB.sOSR,SYS.INF.IMPCALB.sOSX );
-    
-
-//     //補正
-    
-//     ConvImp();
-//     LCD_3num((float)MEAS.IMP[IMP_FREQ_50KHZ].sRDT/10.0f, (float)MEAS.IMP[IMP_FREQ_50KHZ].sXDT/10.0f, (float)MEAS.IMP[IMP_FREQ_50KHZ].usZDT/10.0f);
-//     // ESP_LOGI(TAG, "R = %d, X = %d, Z = %d", MEAS.IMPSRC[IMP_FREQ_50KHZ].sRDT, MEAS.IMPSRC[IMP_FREQ_50KHZ].sXDT, MEAS.IMPSRC[IMP_FREQ_50KHZ].usZDT);
-//     ESP_LOGI(TAG, "R = %d, X = %d, Z = %d", MEAS.IMP[IMP_FREQ_50KHZ].sRDT, MEAS.IMP[IMP_FREQ_50KHZ].sXDT, MEAS.IMP[IMP_FREQ_50KHZ].usZDT);
-//     // ESP_LOGI(TAG, "fRe = %lu, fIm = %lu, fIm = %d", ADC.IMP.SUM.ulDATA[0], ADC.IMP.SUM.ulDATA[1], SYS.INF.IMPCALB.sCR);
-    
-
-// }

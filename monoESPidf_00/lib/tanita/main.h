@@ -8,7 +8,7 @@
 #define EXAMPLE_ADC_UNIT        ADC_UNIT_1      // IO10 => ADC1
 #define EXAMPLE_ADC_CHANNEL     ADC_CHANNEL_9   // IO10 => CH9
 
-#define EXAMPLE_SAMPLE_FREQ     	49000          // 20.4us間隔 
+#define EXAMPLE_SAMPLE_FREQ     	49000         // 20.4us間隔(49000) 40.4us(24752)
 #define EXAMPLE_SAMPLE_FREQ_5Hz     22727          // 44us間隔
 
 // #define SAMPLES_PER_BURST       25              // 1バーストあたりのサンプル数
@@ -181,6 +181,13 @@ struct	SYS_INF_T						/* システム情報						*/
 	uchar	ucIMPCHKSUM_5;				/*		インピチェックサム(5kHz)	*/
 	uchar	ucDUMMY3;					/*		空き						*/
 
+										/*	システム情報4（インピ調整）本間追加分		*/
+	struct	IMP_CALB_T	IMPCALB_L;		/*		インピ調整値				*/
+	struct	IMP_CALB_T	IMPCALB_H;		/*		インピ調整値				*/
+	struct	IMP_CALB_T	IMPCALB_5_L;		/*		インピ調整値(5kHz)			*/
+	struct	IMP_CALB_T	IMPCALB_5_H;		/*		インピ調整値(5kHz)			*/
+
+
 // 										/*	システム情報5（ユーザー情報）	*/
 // 	uchar	ucAREA;						/*		地域						*/
 // 	enum	UNIT_ID	SAVE_UNIT;			/*		保存単位					*/
@@ -246,6 +253,8 @@ union	CALB_T							/* 調整情報							*/
 struct	ADJ_T							/* 調整モード						*/
 {
 	union	CALB_T	CALB;				/*	調整情報						*/
+	ulong	Z_600orm_50k;				/*	50kの600Ω生値						*/
+	ulong	Z_600orm_5k;				/*	50kの600Ω生値						*/
 //step01 del start
 //	ushort	usSTEPCONTI;				/*	連続VccステップONカウント		*/
 //step01 del end

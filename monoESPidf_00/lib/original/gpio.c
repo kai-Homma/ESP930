@@ -1,4 +1,6 @@
 #include	"at_inc.h"					/* インクルードファイル				*/
+// #include "hal/ledc_ll.h"       // LL API 定義
+// #include "soc/ledc_struct.h"  // LEDC レジスタ定義と LEDC 変数
 
 
 QueueHandle_t s_gpio_evt_queue = NULL;
@@ -163,6 +165,15 @@ void gpio_init(void)
     // if (err != ESP_OK) {
     //     ESP_LOGE(TAG, "ledc_channel_config failed, err=%s", esp_err_to_name(err));
     // }
+
+    /* LEDC タイマ・チャネル設定後に一旦停止 */
+    ledc_timer_pause(LEDC_TIMER_SPEED_MODE, LEDC_TIMER_NUM);
+
+    /* 必要なら位相 0 リセット（PWM を確実に 0→1 で始めたい場合） */
+    ledc_timer_rst(LEDC_TIMER_SPEED_MODE, LEDC_TIMER_NUM);
+
+
+
 
     // ESP_LOGI(TAG, "LEDC (4MHz) configured. IO41 should now toggle at ~4MHz.");
 

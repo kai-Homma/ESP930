@@ -28,8 +28,8 @@
 /****************************************************************************/
 /*		定数定義															*/
 /****************************************************************************/
-#define	ADC_IMP_STORE_MAX	(uchar)8	/* インピ蓄積回数最大				*/
-#define	ADC_IMP_ROUND		(ushort)16	/* インピカウント丸め値(4096分の1)	*/
+#define	ADC_IMP_STORE_MAX	(uchar)8	/* インピ蓄積回数最大				*///4に変更
+#define	ADC_IMP_ROUND		(ushort)1	/* インピカウント丸め値(4096分の1)	*///16->1に変更
 
 #define IMP_DATA_NUM		(uchar)50	/*	インピ生データ数				*/ //50に変更
 
@@ -59,8 +59,9 @@
 #define	IMP_OBJ_MAX		(uchar)2		/*			最大					*/
 
 #define	IMP_BASE_H		(uchar)0		/* 基準		高抵抗					*/
-#define	IMP_BASE_L		(uchar)1		/*			低抵抗					*/
-#define	IMP_BASE_MAX	(uchar)2		/*			最大					*/
+#define	IMP_BASE_M		(uchar)1		/*			中抵抗					*/       //追加
+#define	IMP_BASE_L		(uchar)2		/*			低抵抗					*/       //1→2
+#define	IMP_BASE_MAX	(uchar)3		/*			最大					*/       //2→3
 
 										/* 変換係数							*/
 										/*		初期化用					*/
@@ -157,7 +158,7 @@
 #define	IMP_ADJ_200_MIN		(short)(2000 - IMP_ADJ_RANGE)
 										/* 								最小*/
 
-#define	IMP_STB_MEAS		(uchar)7	/* 測定時安定検出回数				*/
+#define	IMP_STB_MEAS		(uchar)20	/* 測定時安定検出回数				*/  //7->20
 #define	IMP_STB_MEAS_STPON	(uchar)3	/* ステップON時安定検出回数			*/
 #define	IMP_STB_TEST		(uchar)3	/* 検査時安定検出回数				*/
 #define	IMP_STB_ADJ			(uchar)32	/* 調整時安定検出回数				*/
@@ -193,6 +194,8 @@ struct	IMP_CALB_T						/* インピ調整						*/
 	short	sCX;						/*		ＣＸ						*/
 	short	sOSR;						/*		ＯＳＲ						*/
 	short	sOSX;						/*		ＯＳＸ						*/
+	short	sC2R;						/*		Ｃ２Ｒ						*/  //2次補正追加
+	short	sC2X;						/*		Ｃ２Ｘ						*/  //2次補正追加
 };
 
 struct	MEAS_IMP_T						/* インピ情報						*/
@@ -217,6 +220,8 @@ extern	enum EVT_ID	MeasImp(void);		/* インピ測定						*/
 extern	void	ConvImp(void);			/* インピ補正						*/
 extern	uchar	AdjImp(struct IMP_CALB_T *, struct IMP_T *, struct IMP_T *);
 										/* インピ調整						*/
+extern	uchar	AdjImp_3point(struct IMP_CALB_T *pCalb_L, struct IMP_CALB_T *pCalb_H, struct IMP_T *pHi, struct IMP_T *pMi, struct IMP_T *pLo);
+extern	uchar AdjImp_3pointQuad(struct IMP_CALB_T *pCalb, struct IMP_T *pHi, struct IMP_T *pMi, struct IMP_T *pLo);
 //ble02 del start
 //extern	uchar	ChkConvImp(uchar);		/* インピ補正有効チェック			*/
 //ble02 del end
