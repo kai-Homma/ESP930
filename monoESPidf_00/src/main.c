@@ -80,7 +80,7 @@ void deep_sleep_task(void *arg)
 
 void app_main(void)
 {
-    // vTaskDelay(pdMS_TO_TICKS(5000));
+    vTaskDelay(pdMS_TO_TICKS(5000));
     
     //割り込み通知キューを作成
     s_gpio_evt_queue = xQueueCreate(10, sizeof(int));
@@ -111,5 +111,5 @@ void app_main(void)
 
 
     // タスク起動
-    xTaskCreate(adc_capture_task, "adc_capture_task", 8192, NULL, 6, NULL);
+    xTaskCreate(weight_capture_task, "adc_capture_task", 8192, NULL, 6, NULL);
 }

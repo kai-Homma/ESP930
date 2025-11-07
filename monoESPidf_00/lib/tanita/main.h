@@ -54,7 +54,45 @@
 #endif
 
 
+struct	SPECB_BIT_T						/* 基本仕様ビットフィールド			*/
+{
+/* spec01 chg start															*/
+/*	unsigned	MODEL_0		: 1 ;		 *	機種判別（0bit目）00:332/01:333	*/
+/*	unsigned	MODEL_1		: 1 ;		 *	機種判別（1bit目）10:334/11: -	*/
+/*	unsigned				: 1 ;		 *	未使用							*/
+/*	unsigned	MODE_BAT	: 1 ;		 *	ﾊﾞｯﾃﾘｰ試験ﾓｰﾄﾞ	0:無/1:有		*/
+/*	unsigned	IMP_DUAL	: 1 ;		 *	インピ周波数	0:ｼﾝｸﾞﾙ/1:ﾃﾞｭｱﾙ	*/
+/*	unsigned	ZERO_ERR	: 1 ;		 *	0点比較エラー	0:無/1:有		*/
+/*	unsigned	PR			: 1 ;		 *	脈拍測定		0:無/1:有		*/
+/*	unsigned	TKEY		: 1 ;		 *	タッチキー		0:無/1:有		*/
+/*																			*/
+/*	unsigned	AGE7		: 1 ;		 *	最小年齢	0:5or6才/1:7才		*/
+/*	unsigned	MYSUP		: 1 ;		 *	マイサポ	0:無/1:有			*/
+/*	unsigned	UNIT		: 1 ;		 *	単位切替	0:無/1:有			*/
+/*	unsigned	ATHLE		: 1 ;		 *	アスリート	0:無/1:有			*/
+/*	unsigned				: 1 ;		 *	未使用							*/
+/*	unsigned	WT_DUAL		: 1 ;		 *	秤目量		0:ｼﾝｸﾞﾙ/1:ﾃﾞｭｱﾙ		*/
+/*	unsigned	WT_100G		: 1 ;		 *	最小目量	0:50g  /1:100g		*/
+/*	unsigned	WT_200KG	: 1 ;		 *	秤量		0:150kg/1:200kg		*/
+	unsigned	MODEL_0		: 1 ;		/*	機種判別（0bit目）00:930/01:931	*/
+	unsigned				: 1 ;		/*	未使用							*/
+	unsigned	MODE_BAT	: 1 ;		/*	ﾊﾞｯﾃﾘｰ試験ﾓｰﾄﾞ	0:無/1:有		*/
+	unsigned	NOT_ATOFF	: 1 ;		/*	ｵｰﾄｵﾌしない		0:する/1:しない	*/
+	unsigned				: 1 ;		/*	未使用							*/
+	unsigned	ZERO_ERR	: 1 ;		/*	0点比較エラー	0:無/1:有		*/
+	unsigned				: 1 ;		/*	未使用							*/
+	unsigned				: 1 ;		/*	未使用							*/
 
+	unsigned	AGE7		: 1 ;		/*	最小年齢	0:5or6才/1:7才		*/
+	unsigned				: 1 ;		/*	未使用							*/
+	unsigned	UNIT		: 1 ;		/*	単位切替	0:無/1:有			*/
+	unsigned	ATHLE		: 1 ;		/*	アスリート	0:無/1:有			*/
+	unsigned				: 1 ;		/*	未使用							*/
+	unsigned	WT_DUAL		: 1 ;		/*	秤目量		0:ｼﾝｸﾞﾙ/1:ﾃﾞｭｱﾙ		*/
+	unsigned	WT_100G		: 1 ;		/*	最小目量	0:50g  /1:100g		*/
+	unsigned	WT_200KG	: 1 ;		/*	秤量		0:180kg/1:200kg		*/
+/* spec01 chg end															*/
+};
 
 struct	HSRAM_WT_T						/* 荷重情報							*/
 {
@@ -111,8 +149,17 @@ struct	ADC_IMP_T						/* インピ情報						*/
 	struct	IMP_T	THIS[IMP_OBJ_MAX];	/*	インピ今回情報					*/
 };
 
+struct	ADC_WT_T						/* 荷重情報							*/
+{
+	ulong	ulDATA;						/*	確定データ						*/
+	ulong	ulSTORE[ADC_STORE_MAX];		/*	蓄積データ						*/
+	ulong	ulAVG[ADC_AVG_MAX];			/*	平均データ						*/
+};
+
+
 union	ADC_T							/* ADC情報							*/
 {
+	struct	ADC_WT_T	WT;				/*	荷重							*/
 	struct	ADC_IMP_T	IMP;			/*	インピ							*/
 };
 
@@ -124,7 +171,7 @@ struct	MEAS_T							/* 測定情報							*/
 	ulong	ulLAST;						/*	前回値							*/
 	ulong	ulWEIT;						/*	荷重							*/
 /* step01 del start															*/
-/*	ulong	ulSTPWEIT;					 *	ステップオン荷重（比較用）		*/
+	ulong	ulSTPWEIT;					/*	ステップオン荷重（比較用）		*/
 /* step01 del end															*/
 	struct	MEAS_IMP_T	IMPSRC[IMP_FREQ_MAX];
 										/*	生インピ情報(1経路)				*/
@@ -145,13 +192,19 @@ struct	MEAS_T							/* 測定情報							*/
 //ble01 add end
 };
 
+union	SPECB_T							/* 基本仕様							*/
+{
+	ushort	usSTS;						/*	状態							*/
+	struct	SPECB_BIT_T	BIT;			/*	ビットフィールド				*/
+};
+
 struct	SYS_INF_T						/* システム情報						*/
 {
 										/*	システム情報1（仕様）			*/
 	// uchar	ucDUMMY0[2];				/*		空き						*/
 	// uchar	ucCALBWT;					/*		器差調整ＩＤ				*/
 	// uchar	ucSYSID;					/*		システムＩＤ				*/
-	// // union	SPECB_T		SPECB;			/*		基本仕様					*/
+	union	SPECB_T		SPECB;			/*		基本仕様					*/
 	// // union	SPECEX_T	SPECEX;			/*		拡張仕様					*/
 	// ushort	usGRAV;						/*		調整地重力加速度			*/
 	// uchar	ucGRAV_TO;					/*		向け先地域番号				*/
@@ -168,9 +221,9 @@ struct	SYS_INF_T						/* システム情報						*/
 
 	// 									/*	システム情報3（器差調整）		*/
 	// ushort	usTEMPADJ;					/*		調整時温度					*/
-	// ushort	usSPAN;						/*		スパン補正量				*/
-	// short	sLIN;						/*		直線性補正量				*/
-	// schar	scCALBWT3P;					/*		3点調整値					*/
+	ushort	usSPAN;						/*		スパン補正量				*/
+	short	sLIN;						/*		直線性補正量				*/
+	schar	cCALBWT3P;					/*		3点調整値					*/
 	// uchar	ucZEROP;					/*		0点ポート					*/
 
 										/*	システム情報4（インピ調整）		*/
@@ -239,10 +292,19 @@ union	SYS_T							/* システム情報共用体				*/
 	// struct	MEM_SYS_INF_T	BLK;		/*	ブロック分け用					*/
 };
 
+struct	CALB_WT_T						/* 荷重調整情報						*/
+{
+	ushort	usMIN;						/*	最小							*/
+	ushort	usMAX;						/*	最大							*/
+	ushort	us3P;						/*	3点調整荷重						*/
+	ushort	usHALF;						/*	半秤量							*/
+	ushort	usALL;						/*	秤量							*/
+};
+
 //func
 union	CALB_T							/* 調整情報							*/
 {
-	// struct	CALB_WT_T	WT;				/*	荷重							*/
+	struct	CALB_WT_T	WT;				/*	荷重							*/
 	struct	IMP_T		IMP[IMP_BASE_MAX][IMP_OBJ_MAX];
 //unit06 del start
 //	struct	IMP_T		IMP_5[IMP_BASE_MAX][IMP_OBJ_MAX];

@@ -276,8 +276,8 @@ enum	MSTS_ID							/* メイン状態						*/
 	MSTS_ISCAN,							/*	体組成測定						*/
 	MSTS_ITEM,							/*	測定項目				ここまで*/
 //ble02 del start
-//	MSTS_CNT,							/*	カウントモード					*/
-//	MSTS_ADJ,							/*	調整モード						*/
+	MSTS_CNT,							/*	カウントモード					*/
+	MSTS_ADJ,							/*	調整モード						*/
 //ble02 del end
 	MSTS_MEM,							/*	メモリモード（調整解除モード）	*/
 	MSTS_BLETEST,						/*	BLE通信検査モード				*/
